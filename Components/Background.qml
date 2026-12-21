@@ -1,83 +1,66 @@
 import QtGraphicalEffects 1.0
-import QtQuick 2.11
+import QtQuick 2.15
 
 Rectangle {
-    id: bgRect
+    property real focusAmount: root.active ? 1 : 0
+    readonly property real depth: (1 - root.intro * (1 - focusAmount)) * (1 - root.outro)
 
-    anchors.fill: parent
     color: root.bgColor
+    clip: true
 
     Image {
-        id: wallpaperImg
+        id: wallpaper
 
         anchors.fill: parent
-        source: root.wallpaperSource
-        fillMode: Image.PreserveAspectCrop
+        source: "file:///var/tmp/sddm-theme/wallpaper.png"
+        onStatusChanged: {
+            if (status === Image.Error && source !== root.fallbackImage) {
+                source = root.fallbackImage;
+            }
+        }
         asynchronous: true
-        cache: true
-        visible: false
-        mipmap: true
+        fillMode: Image.PreserveAspectCrop
+        scale: 1 + parent.depth * 0.03
     }
 
     FastBlur {
-        id: blurredWallpaper
-
-        anchors.fill: wallpaperImg
-        source: wallpaperImg
-        radius: 64
+        anchors.fill: parent
+        source: wallpaper
+        scale: wallpaper.scale
+        radius: 24
         cached: true
-        visible: wallpaperImg.status === Image.Ready
+        opacity: parent.depth
+        visible: !root.software && opacity > 0
     }
 
-    // Dark tint overlay matching LockScreen (70% theme bg)
     Rectangle {
         anchors.fill: parent
-        color: root.bgColor
-        opacity: 0.7
-    }
-
-    // Top-right complementary accent glow
-    RadialGradient {
-        anchors.fill: parent
-        horizontalOffset: parent.width / 3
-        verticalOffset: -parent.height / 3.5
-        horizontalRadius: parent.width / 3
-        verticalRadius: parent.height / 3
+        opacity: 1 - root.outro
 
         gradient: Gradient {
             GradientStop {
                 position: 0
-                color: root.bgAccentComplementaryColor
+                color: root.alpha(root.bgColor, 0.48)
+            }
+
+            GradientStop {
+                position: 0.5
+                color: root.alpha(root.bgColor, 0.66)
             }
 
             GradientStop {
                 position: 1
-                color: "transparent"
+                color: root.alpha(root.bgColor, 0.48)
             }
 
         }
 
     }
 
-    // Bottom-left primary accent glow
-    RadialGradient {
-        anchors.fill: parent
-        horizontalOffset: -parent.width / 3
-        verticalOffset: parent.height / 3.5
-        horizontalRadius: parent.width / 3
-        verticalRadius: parent.height / 3
-
-        gradient: Gradient {
-            GradientStop {
-                position: 0
-                color: root.bgAccentColor
-            }
-
-            GradientStop {
-                position: 1
-                color: "transparent"
-            }
-
+    Behavior on focusAmount {
+        NumberAnimation {
+            duration: 350
+            easing.type: Easing.OutCubic
         }
 
     }

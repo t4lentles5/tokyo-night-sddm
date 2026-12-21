@@ -1,256 +1,193 @@
 import "Components"
-import QtGraphicalEffects 1.0
-import QtQuick 2.11
-import QtQuick.Controls 2.4
-import QtQuick.Layouts 1.11
+import QtQuick 2.15
+import QtQuick.Window 2.15
 
-Item {
+Rectangle {
     id: root
 
-    // Dynamic Theme Properties (self-contained, no external singletons)
-    property color bgColor: "#09080b"
-    property color opaqueBgColor: "#09080b"
-    property color fgColor: "#f1f0f4"
-    property color mutedColor: "#66f1f0f4"
-    property color borderColor: "#1af1f0f4"
-    property color accentColor: "#8265cc"
-    property color accentComplementaryColor: "#cc64c8"
-    property color overlayBaseColor: "#a38fd8"
-    property color bgSecondaryColor: "#0fa38fd8"
-    property color bgTertiaryColor: "#05a38fd8"
-    // Translucent surface for floating cards and pills, so the blurred
-    // wallpaper stays visible behind them (matches the Minflair LockScreen).
-    property color bgGlassColor: Qt.rgba(bgColor.r, bgColor.g, bgColor.b, bgColor.a * 0.45)
-    property color bgAccentColor: "#268265cc"
-    property color bgAccentComplementaryColor: "#26cc64c8"
-    property color shadowColor: "#bf000000"
-    property bool isDark: true
-    property string wallpaperSource: "file:///var/tmp/sddm-theme/wallpaper.png"
-    property string fontFamily: (typeof config !== "undefined" && config.Font) ? config.Font : "Geist"
+    property var paletteData: ({
+    })
+    property var preferences: ({
+    })
+    readonly property color bgColor: paletteData.opaqueBg || paletteData.bg || config.BackgroundColor || "#16161e"
+    readonly property color fgColor: paletteData.fg || "#f1f0f4"
+    readonly property color accentColor: paletteData.accent || config.AccentColor || config.MainColor || "#7aa2f7"
+    readonly property color errorColor: paletteData.accentComplementary || accentColor
+    readonly property color borderColor: paletteData.border || alpha(fgColor, 0.14)
+    readonly property string fontFamily: preferences.fontFamily || paletteData.fontFamily || paletteData.font || config.Font || "Geist"
+    readonly property real fontScale: Math.max(0.75, Math.min(2, Number(preferences.fontScale) || 1))
+    readonly property bool clock24h: typeof preferences.clock24h === "boolean" ? preferences.clock24h : !/ap/i.test(config.HourFormat || "")
+    readonly property url fallbackImage: Qt.resolvedUrl(config.Background || "Backgrounds/win11.png")
+    readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    property bool active: false
+    property bool leaving: false
+    property real intro: 0
+    property real outro: 0
 
-    function loadDynamicTheme() {
-        var paths = ["file:///var/tmp/sddm-theme/colorscheme.json"];
-        tryLoadColors(0, paths);
-        loadWallpaper();
-        loadFont();
+    function alpha(c, a) {
+        return Qt.rgba(c.r, c.g, c.b, a);
     }
 
-    function tryLoadColors(idx, paths) {
-        if (idx >= paths.length)
+    function readSettings(name, apply) {
+        var request = new XMLHttpRequest();
+        request.open("GET", "file:///var/tmp/sddm-theme/" + name);
+        request.onreadystatechange = function() {
+            if (request.readyState !== XMLHttpRequest.DONE || !request.responseText)
+                return ;
+
+            try {
+                var data = JSON.parse(request.responseText);
+                if (data && typeof data === "object")
+                    apply(data);
+
+            } catch (error) {
+                console.warn("Invalid SDDM settings", name);
+            }
+        };
+        request.send();
+    }
+
+    function wake() {
+        if (leaving)
             return ;
 
-        var xhr = new XMLHttpRequest();
-        xhr.open("GET", paths[idx]);
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                if (xhr.status === 200 || xhr.status === 0) {
-                    if (xhr.responseText && xhr.responseText.trim().length > 0) {
-                        try {
-                            var data = JSON.parse(xhr.responseText);
-                            if (data.bg)
-                                root.bgColor = data.bg;
-
-                            if (data.opaqueBg)
-                                root.opaqueBgColor = data.opaqueBg;
-
-                            if (data.fg)
-                                root.fgColor = data.fg;
-
-                            if (data.muted)
-                                root.mutedColor = data.muted;
-
-                            if (data.border)
-                                root.borderColor = data.border;
-
-                            if (data.accent)
-                                root.accentColor = data.accent;
-
-                            if (data.accentComplementary)
-                                root.accentComplementaryColor = data.accentComplementary;
-
-                            if (data.overlayBase)
-                                root.overlayBaseColor = data.overlayBase;
-
-                            if (data.bgSecondary)
-                                root.bgSecondaryColor = data.bgSecondary;
-
-                            if (data.bgTertiary)
-                                root.bgTertiaryColor = data.bgTertiary;
-
-                            if (data.bgAccent)
-                                root.bgAccentColor = data.bgAccent;
-
-                            if (data.bgAccentComplementary)
-                                root.bgAccentComplementaryColor = data.bgAccentComplementary;
-
-                            if (data.shadow)
-                                root.shadowColor = data.shadow;
-
-                            if (data.isDark !== undefined)
-                                root.isDark = data.isDark;
-
-                            if (data.fontFamily)
-                                root.fontFamily = data.fontFamily;
-                            else if (data.font)
-                                root.fontFamily = data.font;
-                            return ;
-                        } catch (e) {
-                        }
-                    }
-                }
-                tryLoadColors(idx + 1, paths);
-            }
-        };
-        xhr.send();
+        active = true;
+        idle.restart();
     }
 
-    function loadWallpaper() {
-        var wallImg = "file:///var/tmp/sddm-theme/wallpaper.png";
-        var xhr = new XMLHttpRequest();
-        xhr.open("GET", wallImg);
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                if (xhr.status === 200 || (xhr.status === 0 && xhr.responseText !== undefined))
-                    root.wallpaperSource = wallImg;
-                else
-                    loadWallpaperText();
-            }
-        };
-        xhr.send();
-    }
-
-    function loadWallpaperText() {
-        var paths = ["file:///var/tmp/sddm-theme/current_wallpaper"];
-        tryLoadWallText(0, paths);
-    }
-
-    function tryLoadWallText(idx, paths) {
-        if (idx >= paths.length) {
-            if (typeof config !== "undefined" && (config.Background || config.background))
-                root.wallpaperSource = config.Background || config.background;
-
-            return ;
-        }
-        var xhr = new XMLHttpRequest();
-        xhr.open("GET", paths[idx]);
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                if (xhr.status === 200 || xhr.status === 0) {
-                    var txt = (xhr.responseText || "").trim();
-                    if (txt.length > 0) {
-                        if (txt.startsWith("/")) {
-                            root.wallpaperSource = "file://" + txt;
-                            return ;
-                        }
-                    }
-                }
-                tryLoadWallText(idx + 1, paths);
-            }
-        };
-        xhr.send();
-    }
-
-    function loadFont() {
-        var paths = ["file:///var/tmp/sddm-theme/settings_prefs.json", "file:///var/tmp/sddm-theme/colorscheme.json"];
-        tryLoadFont(0, paths);
-    }
-
-    function tryLoadFont(idx, paths) {
-        if (idx >= paths.length)
-            return ;
-
-        var xhr = new XMLHttpRequest();
-        xhr.open("GET", paths[idx]);
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                if (xhr.status === 200 || xhr.status === 0) {
-                    if (xhr.responseText && xhr.responseText.trim().length > 0) {
-                        try {
-                            var data = JSON.parse(xhr.responseText);
-                            if (data.fontFamily) {
-                                root.fontFamily = data.fontFamily;
-                                return ;
-                            } else if (data.font) {
-                                root.fontFamily = data.font;
-                                return ;
-                            }
-                        } catch (e) {
-                        }
-                    }
-                }
-                tryLoadFont(idx + 1, paths);
-            }
-        };
-        xhr.send();
-    }
-
-    width: (typeof config !== "undefined" && config.ScreenWidth) ? config.ScreenWidth : Screen.width
-    height: (typeof config !== "undefined" && config.ScreenHeight) ? config.ScreenHeight : Screen.height
-    focus: true
+    width: Number(config.ScreenWidth) || Screen.width
+    height: Number(config.ScreenHeight) || Screen.height
+    color: bgColor
     Component.onCompleted: {
-        loadDynamicTheme();
-    }
-    Keys.onPressed: {
-        authBox.forceFocus();
+        readSettings("colorscheme.json", function(data) {
+            root.paletteData = data;
+        });
+        readSettings("settings_prefs.json", function(data) {
+            root.preferences = data;
+        });
+        auth.forceFocus();
     }
 
-    // Dynamic background with wallpaper blur, dark tint, and radial glows
+    Timer {
+        id: idle
+
+        interval: 12000
+        onTriggered: {
+            if (auth.authenticating || auth.choosing || controls.choosing) {
+                restart();
+                return ;
+            }
+            root.active = false;
+            auth.clear();
+            auth.forceFocus();
+        }
+    }
+
     Background {
-        id: bgRect
+        anchors.fill: parent
+        opacity: root.intro
     }
 
-    // Top-left "LOCKED" pill
-    TopLeftGroup {
-        id: topLeftGroup
+    HoverHandler {
+        property point lastPosition
+        property bool initialized: false
 
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.margins: 32
-        z: 2
-    }
+        onPointChanged: {
+            if (point.position.x === lastPosition.x && point.position.y === lastPosition.y)
+                return ;
 
-    // Top-right session switcher & power actions
-    TopRightGroup {
-        id: topRightGroup
+            lastPosition = point.position;
+            if (initialized)
+                root.wake();
 
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.margins: 32
-        z: 2
-    }
-
-    // Centered layout matching LockScreen.qml: ClockGroup + AuthBox
-    ColumnLayout {
-        id: centerGroup
-
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: -16
-        spacing: 32
-        width: Math.min(parent.width - 48, 480)
-        z: 1
-
-        ClockGroup {
-            id: clockGroup
-
-            Layout.alignment: Qt.AlignHCenter
+            initialized = true;
         }
-
-        AuthBox {
-            id: authBox
-
-            Layout.alignment: Qt.AlignHCenter
-            selectedSessionIndex: topRightGroup.selectedSessionIndex
-        }
-
     }
 
-    // Clicking anywhere on empty background refocuses the password input
     MouseArea {
         anchors.fill: parent
-        z: 0
-        onClicked: {
-            authBox.forceFocus();
+        onPressed: {
+            root.wake();
+            auth.forceFocus();
         }
+    }
+
+    Item {
+        anchors.fill: parent
+        enabled: !root.leaving
+        opacity: root.intro * (1 - root.outro)
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 24
+            anchors.verticalCenterOffset: root.active ? 0 : (auth.height + spacing) * scale / 2
+            scale: Math.min(1, (parent.width - 48) / width, (parent.height - 120) / height)
+
+            ClockGroup {
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
+            AuthBox {
+                id: auth
+
+                anchors.horizontalCenter: parent.horizontalCenter
+                opacity: root.active ? 1 : 0
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: 250
+                    }
+
+                }
+
+            }
+
+            Behavior on anchors.verticalCenterOffset {
+                NumberAnimation {
+                    duration: 350
+                    easing.type: Easing.OutCubic
+                }
+
+            }
+
+        }
+
+        TopRightGroup {
+            id: controls
+
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 24
+            enabled: !auth.authenticating
+            opacity: root.active ? 1 : 0.85
+            onFinished: auth.forceFocus()
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 150
+                }
+
+            }
+
+        }
+
+        transform: Translate {
+            y: 20 * (1 - root.intro - root.outro)
+        }
+
+    }
+
+    NumberAnimation on intro {
+        to: 1
+        duration: 700
+        easing.type: Easing.InOutSine
+    }
+
+    NumberAnimation on outro {
+        running: root.leaving
+        to: 1
+        duration: 350
+        easing.type: Easing.InOutCubic
     }
 
 }
