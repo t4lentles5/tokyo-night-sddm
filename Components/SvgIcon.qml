@@ -39,11 +39,27 @@ Item {
         smooth: true
     }
 
+    Text {
+        anchors.centerIn: parent
+        visible: root.software
+        text: ({
+            "power": "⏻",
+            "moon": "☾",
+            "reload": "↻",
+            "monitor": "▣",
+            "check": "✓",
+            "chevron-down": "⌄"
+        })[iconRoot.icon] || "›"
+        font.pixelSize: iconRoot.iconSize
+        verticalAlignment: Text.AlignVCenter
+        color: iconRoot.iconColor
+    }
+
     ColorOverlay {
         anchors.fill: iconImage
         source: iconImage
         color: iconRoot.iconColor
-        visible: iconImage.status === Image.Ready
+        visible: !root.software && iconImage.status === Image.Ready
     }
 
 }
